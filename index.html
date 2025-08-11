@@ -1,0 +1,535 @@
+<!--
+Virtual Baby — Single-file Prototype
+Save this file as `index.html` and open in a browser (or paste into Glitch / Replit) to run.
+
+What it includes (quick summary):
+- Baby profile (name, gender, stage)
+- Feeding, Diaper Change, Sleep, Play actions
+- Persistent state using localStorage
+- Growth stages (newborn -> infant -> toddler) driven by interactions
+- Chat box where you "talk" to baby; baby responds using rule-based templates
+- Speech synthesis for baby voice (uses browser SpeechSynthesis API)
+- Automatic needs increase over time (hunger, dirty, sleepiness)
+- Simple emotion & avatar visuals
+
+This prototype is intentionally offline/free-friendly (no external APIs) so you can run it without signing up for anything.
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Virtual Baby — Prototype</title>
+  <style>
+    :root{--card:#ffffff;--bg:#f3f6fb;--accent:#6c5ce7;--muted:#6b7280}
+    *{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+    body{margin:0;background:linear-gradient(180deg,#eef2ff 0%,var(--bg) 100%);color:#111}
+    .wrap{max-width:980px;margin:28px auto;padding:18px}
+    header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+    h1{font-size:20px;margin:0}
+    small{color:var(--muted)}
+
+    .grid{display:grid;grid-template-columns:320px 1fr;gap:18px}
+    .card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 6px 18px rgba(16,24,40,0.06)}
+
+    /* Avatar area */
+    .avatar{display:flex;flex-direction:column;align-items:center;gap:12px}
+    .bubble{width:220px;height:220px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:90px;box-shadow:inset 0 -12px 30px rgba(0,0,0,0.06)}
+    .status{width:100%;display:flex;justify-content:space-between;gap:8px}
+    .meter{flex:1;height:8px;background:#eee;border-radius:8px;overflow:hidden;margin-left:8px}
+    .meter > i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#00bfa6)}
+
+    /* Buttons */
+    .controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+    button{background:var(--accent);color:white;border:0;padding:8px 14px;border-radius:10px;cursor:pointer;font-weight:600}
+    button.secondary{background:#f3f4f6;color:#111}
+
+    /* Dashboard */
+    .dashboard h3{margin:6px 0}
+    .row{display:flex;align-items:center;gap:8px}
+
+    /* Chat */
+    .chat{display:flex;flex-direction:column;height:420px}
+    .log{flex:1;overflow:auto;padding:12px;border-radius:8px;background:#fbfdff;border:1px solid #eef2ff}
+    .entry{margin:6px 0}
+    .me{text-align:right}
+    .baby{text-align:left}
+    .input{display:flex;gap:8px;margin-top:8px}
+    .input input{flex:1;padding:10px;border-radius:8px;border:1px solid #e6eef8}
+
+    footer{margin-top:14px;color:var(--muted);font-size:13px}
+
+    /* responsive */
+    @media (max-width:880px){.grid{grid-template-columns:1fr;}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Virtual Baby — Prototype</h1>
+        <small>Free, local-first simulation — runs in your browser</small>
+      </div>
+      <div>
+        <button id="resetBtn" class="secondary">Reset Baby</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <div class="avatar">
+          <div id="avatarBubble" class="bubble">👶</div>
+          <div style="width:100%">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div>
+                <strong id="babyName">Baby</strong>
+                <div id="babyStage" style="font-size:13px;color:var(--muted)">newborn</div>
+              </div>
+              <div style="text-align:right">
+                <div style="font-size:12px;color:var(--muted)">Happiness</div>
+                <div class="meter" style="width:120px"><i id="happyMeter" style="width:70%"></i></div>
+              </div>
+            </div>
+
+            <div class="controls">
+              <button id="feedBtn">Feed</button>
+              <button id="diaperBtn">Change Diaper</button>
+              <button id="sleepBtn">Put to Sleep</button>
+              <button id="playBtn">Play</button>
+            </div>
+
+            <div style="margin-top:12px">
+              <div class="status">
+                <small>Hunger</small>
+                <div class="meter"><i id="hungerMeter" style="width:24%"></i></div>
+              </div>
+              <div class="status" style="margin-top:6px">
+                <small>Dirty</small>
+                <div class="meter"><i id="dirtyMeter" style="width:12%"></i></div>
+              </div>
+              <div class="status" style="margin-top:6px">
+                <small>Sleepiness</small>
+                <div class="meter"><i id="sleepMeter" style="width:8%"></i></div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <div class="card dashboard">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h3 id="titleState">Ready to play</h3>
+          <div style="font-size:12px;color:var(--muted)">Interactions: <span id="interactions">0</span></div>
+        </div>
+
+        <div style="margin-top:8px">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <div style="min-width:160px">
+              <label style="font-size:13px;color:var(--muted)">Name</label>
+              <input id="nameInput" style="width:100%;padding:8px;border-radius:8px;border:1px solid #eee;margin-top:6px" placeholder="Pick a name (e.g. Mia)" />
+            </div>
+            <div style="min-width:120px">
+              <label style="font-size:13px;color:var(--muted)">Gender</label>
+              <select id="genderSelect" style="width:100%;padding:8px;border-radius:8px;border:1px solid #eee;margin-top:6px">
+                <option value="neutral">Prefer not to say</option>
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+              </select>
+            </div>
+            <div style="align-self:end">
+              <button id="saveProfile">Save Profile</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px" class="chat">
+          <div class="log" id="log"></div>
+
+          <div class="input">
+            <input id="chatInput" placeholder="Say something to the baby (e.g. 'are you hungry?')" />
+            <button id="sendBtn">Send</button>
+          </div>
+        </div>
+
+        <footer>
+          Tip: The baby remembers important things (name, events). Use the controls and talk to it daily — it grows and changes.
+        </footer>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ---------- Simple local-first virtual baby simulation ----------
+const STORAGE_KEY = 'virtualBaby_v1'
+const defaultState = {
+  name: 'Baby',
+  gender: 'neutral',
+  stage: 'newborn', // newborn -> infant -> toddler
+  ageDays: 0,
+  experience: 0,
+  hunger: 10, // 0..100 (higher = hungrier)
+  dirty: 5, // 0..100
+  sleepiness: 5, // 0..100
+  happiness: 80, // 0..100
+  feedCount: 0,
+  diaperCount: 0,
+  interactions: 0,
+  memories: [],
+  logs: []
+}
+
+let state = loadState()
+
+// UI elements
+const babyNameEl = document.getElementById('babyName')
+const babyStageEl = document.getElementById('babyStage')
+const happyMeter = document.getElementById('happyMeter')
+const hungerMeter = document.getElementById('hungerMeter')
+const dirtyMeter = document.getElementById('dirtyMeter')
+const sleepMeter = document.getElementById('sleepMeter')
+const avatar = document.getElementById('avatarBubble')
+const logEl = document.getElementById('log')
+const titleState = document.getElementById('titleState')
+const interactionsEl = document.getElementById('interactions')
+
+// buttons
+const feedBtn = document.getElementById('feedBtn')
+const diaperBtn = document.getElementById('diaperBtn')
+const sleepBtn = document.getElementById('sleepBtn')
+const playBtn = document.getElementById('playBtn')
+const sendBtn = document.getElementById('sendBtn')
+const chatInput = document.getElementById('chatInput')
+const nameInput = document.getElementById('nameInput')
+const genderSelect = document.getElementById('genderSelect')
+const saveProfile = document.getElementById('saveProfile')
+const resetBtn = document.getElementById('resetBtn')
+
+// hookup
+feedBtn.addEventListener('click', () => { feed() })
+diaperBtn.addEventListener('click', () => { changeDiaper() })
+sleepBtn.addEventListener('click', () => { putToSleep() })
+playBtn.addEventListener('click', () => { playWithBaby() })
+sendBtn.addEventListener('click', () => { userSendChat() })
+chatInput.addEventListener('keypress', (e) => { if(e.key === 'Enter') userSendChat() })
+saveProfile.addEventListener('click', () => { saveProfileAction() })
+resetBtn.addEventListener('click', () => { if(confirm('Reset baby to default?')) { localStorage.removeItem(STORAGE_KEY); state = {...defaultState}; saveState(); render(); addLog('Baby reset.'); } })
+
+nameInput.addEventListener('keypress', (e)=>{ if(e.key === 'Enter') saveProfileAction() })
+
+// ----- State management -----
+function loadState(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if(raw) return JSON.parse(raw)
+  }catch(e){console.warn('failed load',e)}
+  return {...defaultState}
+}
+function saveState(){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+}
+
+function addLog(text, who='baby'){
+  const ts = new Date().toLocaleTimeString()
+  state.logs.push({who, text, ts})
+  // keep logs bounded
+  if(state.logs.length > 300) state.logs.shift()
+  saveState()
+  renderLog()
+}
+
+function renderLog(){
+  logEl.innerHTML = ''
+  state.logs.forEach(item =>{
+    const d = document.createElement('div')
+    d.className = 'entry ' + (item.who === 'me' ? 'me' : 'baby')
+    d.innerHTML = `<div style="font-size:12px;color:var(--muted)">${item.ts}</div><div style="margin-top:4px">${escapeHtml(item.text)}</div>`
+    logEl.appendChild(d)
+  })
+  logEl.scrollTop = logEl.scrollHeight
+}
+
+function escapeHtml(s){
+  return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+}
+
+// ----- Actions -----
+function feed(){
+  state.hunger = Math.max(0, state.hunger - 28)
+  state.feedCount++
+  state.experience += 6
+  state.happiness = Math.min(100, state.happiness + 6)
+  state.interactions++
+  saveState()
+  addLog(`${state.name} was fed. Yum!`, 'baby')
+  maybeAutoReply('fed')
+  checkGrowth()
+  render()
+}
+
+function changeDiaper(){
+  state.dirty = Math.max(0, state.dirty - 40)
+  state.diaperCount++
+  state.experience += 4
+  state.happiness = Math.min(100, state.happiness + 4)
+  state.interactions++
+  saveState()
+  addLog('Diaper changed — all clean!', 'baby')
+  maybeAutoReply('diaper')
+  checkGrowth()
+  render()
+}
+
+function putToSleep(){
+  // reduce sleepiness and give a longer happiness bump
+  state.sleepiness = Math.max(0, state.sleepiness - 60)
+  state.experience += 8
+  state.happiness = Math.min(100, state.happiness + 8)
+  state.interactions++
+  saveState()
+  addLog('Baby was rocked to sleep. Zzz...', 'baby')
+  maybeAutoReply('sleep')
+  checkGrowth()
+  render()
+}
+
+function playWithBaby(){
+  state.happiness = Math.min(100, state.happiness + 12)
+  state.sleepiness = Math.min(100, state.sleepiness + 8)
+  state.experience += 8
+  state.interactions++
+  saveState()
+  addLog('Played with baby — giggles! 🎉', 'baby')
+  maybeAutoReply('play')
+  checkGrowth()
+  render()
+}
+
+function maybeAutoReply(trigger){
+  const p = Math.random()
+  if(p < 0.9) {
+    // generate a short reply based on trigger
+    let msg = ''
+    if(trigger === 'fed') msg = randomOf(['Mmm...','Yum!','Nana','*coo*',"I feel full"]) 
+    if(trigger === 'diaper') msg = randomOf(['All clean!','Ahhh','Thanks!','*gurgle*'])
+    if(trigger === 'sleep') msg = randomOf(['Zzz...','*smile*','Sweet dreams','I love you'])
+    if(trigger === 'play') msg = randomOf(['Again!','More!','Heehee','Yay!'])
+    babyReply(msg)
+  }
+}
+
+// ----- Chat / simple rule-based "AI" -----
+function userSendChat(){
+  const text = chatInput.value.trim()
+  if(!text) return
+  addLog(text, 'me')
+  chatInput.value = ''
+  state.interactions++
+  saveState()
+  // store interesting memory cues
+  indexMemories(text)
+  // generate reply after short delay
+  setTimeout(()=>{
+    const reply = generateBabyResponse(text)
+    babyReply(reply)
+  }, 600 + Math.random()*800)
+  render()
+}
+
+function indexMemories(text){
+  const t = text.toLowerCase()
+  // store short memory if has keywords
+  const keywords = ['park','milk','mama','dada','school','dog','name','birthday','park','home','sleep']
+  for(const kw of keywords){ if(t.includes(kw) && !state.memories.includes(kw)) state.memories.push(kw) }
+  // name detection using simple string heuristics (no regex to keep file portable)
+  let possibleName = null
+  if(t.includes('name is ')) possibleName = t.split('name is ')[1].split(' ')[0]
+  else if(t.includes('call ')) possibleName = t.split('call ')[1].split(' ')[0]
+  if(possibleName){ const n = capitalize(possibleName); if(!state.memories.includes('name:'+n)) state.memories.push('name:'+n); state.name = n }
+  saveState()
+}
+
+function generateBabyResponse(input){
+  const s = input.toLowerCase()
+  // context-based replies
+  const hungerLevel = state.hunger
+  const dirty = state.dirty
+  const sleep = state.sleepiness
+
+  // quick checks
+  if(s.includes('hungry') || s.includes('eat') || s.includes('feeding')){
+    return hungerLevel > 40 ? `I'm hungry!` : `I don't need food right now.`
+  }
+  if(s.includes('sleep') || s.includes('tired')){
+    return sleep > 40 ? `I want to sleep.` : `Not sleepy yet!`
+  }
+  if(s.includes('poop') || s.includes('diaper') || s.includes('dirty')){
+    return dirty > 30 ? `Uh-oh, diaper!` : `All clean.`
+  }
+  if(s.includes('love') || s.includes('love you')){
+    state.happiness = Math.min(100, state.happiness + 6)
+    saveState()
+    return randomOf([`I love you too!`,`*giggle*`,`So happy! 💖`])
+  }
+  if(s.includes('name') || s.includes('who are you') || s.includes('what is your name')){
+    return `I'm ${state.name}, your little ${state.stage}!`;
+  }
+
+  // memory references
+  if(state.memories.length && Math.random() < 0.25){
+    const mem = randomOf(state.memories)
+    if(mem.startsWith('name:')) return `My name is ${mem.split(':')[1]}.`;
+    return `Remember ${mem}?`;
+  }
+
+  // stage-based style
+  if(state.stage === 'newborn'){
+    // mostly babbles and short words
+    const babbles = ['ga-ga','ba-ba','mama','dada','*coo*','*gurgle*']
+    return randomOf(babbles)
+  }
+
+  if(state.stage === 'infant'){
+    const choices = [
+      `I want to play!`,
+      `Hmm... tell me a story!`,
+      `Can we go to the park?`,
+      `I'm feeling ${feelingWord()}`
+    ]
+    return randomOf(choices)
+  }
+
+  // toddler - longer replies, simple sentences
+  if(state.stage === 'toddler'){
+    const replies = [
+      `Why?`,
+      `I like that.`,
+      `Teach me!`,
+      `Can we do it together?`
+    ]
+    return randomOf(replies)
+  }
+
+  // default small talk
+  return randomOf([`*giggle*`,`Okay!`,`Tell me more!`,`Heehee`])
+}
+
+function babyReply(text){
+  addLog(text, 'baby')
+  speakText(text)
+}
+
+function speakText(text){
+  if(!('speechSynthesis' in window)) return
+  try{
+    const cleaned = String(text).split('*').join('')
+    const u = new SpeechSynthesisUtterance(cleaned)
+    // tune voice characteristics by stage and current emotion
+    if(state.stage === 'newborn'){ u.pitch = 1.6; u.rate = 0.8 }
+    else if(state.stage === 'infant'){ u.pitch = 1.3; u.rate = 0.9 }
+    else { u.pitch = 1.1; u.rate = 0.95 }
+    // lower pitch if unhappy
+    if(state.happiness < 40) u.pitch -= 0.2
+    // choose a voice if available
+    const voices = (speechSynthesis.getVoices ? speechSynthesis.getVoices() : [])
+    const en = voices.find(v=> v.lang && v.lang.startsWith('en'))
+    if(en) u.voice = en
+    u.volume = Math.max(0.1, Math.min(1, state.happiness/100))
+    speechSynthesis.speak(u)
+  }catch(e){console.warn('speech failed',e)}
+}
+
+// ----- Growth & background ticking -----
+function checkGrowth(){
+  // simple thresholds
+  if(state.experience > 300 && state.stage === 'newborn'){
+    state.stage = 'infant'
+    addLog('Look — baby is now an infant! 🎉', 'baby')
+  }
+  if(state.experience > 1200 && state.stage === 'infant'){
+    state.stage = 'toddler'
+    addLog('Wow — toddler time! 🧸', 'baby')
+  }
+  saveState()
+}
+
+function feelingWord(){
+  if(state.happiness > 75) return 'happy'
+  if(state.happiness > 45) return 'okay'
+  return 'sad'
+}
+
+// needs increase over time
+setInterval(()=>{
+  // every 20 seconds tick
+  state.hunger = Math.min(100, state.hunger + 3 + Math.floor(Math.random()*3))
+  state.dirty = Math.min(100, state.dirty + 2 + Math.floor(Math.random()*2))
+  state.sleepiness = Math.min(100, state.sleepiness + 2 + Math.floor(Math.random()*3))
+  // happiness drops if needs are high
+  if(state.hunger > 70 || state.dirty > 70 || state.sleepiness > 70) state.happiness = Math.max(0, state.happiness - 4)
+  else state.happiness = Math.min(100, state.happiness + 1)
+  state.ageDays += 0 // for prototype, we don't increment age automatically
+  saveState()
+  // if very hungry, send auto cry
+  if(state.hunger > 85 && Math.random() < 0.4) babyReply('Waaaa... I am hungry!')
+  render()
+}, 20000)
+
+// utility
+function randomOf(arr){ return arr[Math.floor(Math.random()*arr.length)] }
+function capitalize(s){ return s.charAt(0).toUpperCase() + s.slice(1) }
+
+// render UI
+function render(){
+  babyNameEl.textContent = state.name || 'Baby'
+  babyStageEl.textContent = state.stage
+  interactionsEl.textContent = state.interactions || 0
+  happyMeter.style.width = Math.max(4, state.happiness) + '%'
+  hungerMeter.style.width = Math.min(100, state.hunger) + '%'
+  dirtyMeter.style.width = Math.min(100, state.dirty) + '%'
+  sleepMeter.style.width = Math.min(100, state.sleepiness) + '%'
+
+  // avatar emoji by stage + mood
+  let emo = '🙂'
+  if(state.happiness < 30) emo = '😢'
+  else if(state.happiness < 55) emo = '😐'
+  else if(state.happiness > 85) emo = '😄'
+
+  let face = '👶'
+  if(state.stage === 'newborn') face = '👶'
+  if(state.stage === 'infant') face = '🧒'
+  if(state.stage === 'toddler') face = '👧'
+  avatar.textContent = face + ' ' + emo
+
+  // update title
+  titleState.textContent = `Stage: ${capitalize(state.stage)} — ${feelingWord()}`
+  renderLog()
+}
+
+// profile save
+function saveProfileAction(){
+  const n = nameInput.value.trim()
+  const g = genderSelect.value
+  if(n) state.name = capitalize(n)
+  state.gender = g
+  saveState()
+  addLog(`Profile saved: ${state.name} (${state.gender})`, 'me')
+  render()
+}
+
+// on load
+(function init(){
+  // populate inputs
+  nameInput.value = state.name
+  genderSelect.value = state.gender || 'neutral'
+  render()
+  // greet
+  if(state.logs.length === 0) {
+    addLog(`Hello! I'm ${state.name}.`, 'baby')
+  }
+})();
+
+</script>
+</body>
+</html>
